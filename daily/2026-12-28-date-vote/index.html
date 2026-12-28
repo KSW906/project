@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>날짜 투표</title>
+<style>
+  body { font: 16px/1.5 system-ui, sans-serif; max-width: 720px; margin: 2rem auto; padding: 0 1rem; color: #222; background: #fff; }
+  .wrap { overflow-x: auto; }
+  table { border-collapse: collapse; }
+  th, td { border: 1px solid #ccc; padding: .25rem .5rem; text-align: center; white-space: nowrap; }
+  td button { width: 3rem; height: 2.5rem; border: 0; border-radius: 6px; font-size: 1.1rem; cursor: pointer; color: #222; }
+  .v0 { background: #eee; } .v1 { background: #ffe08a; } .v2 { background: #9fdfb4; }
+  .best { outline: 3px solid #1c7c43; outline-offset: -3px; }
+  form { display: flex; gap: .5rem; margin: 1rem 0; }
+  input { flex: 1; min-width: 0; font: inherit; padding: .4rem; }
+</style>
+<h1>날짜 투표</h1>
+<p>칸을 누르면 × 불가 → △ 애매 → ○ 가능 순서로 바뀝니다.</p>
+<div class="wrap"><table id="grid"></table></div>
+<form id="add"><input id="name" maxlength="10" placeholder="별명" aria-label="별명"><button>참여자 추가</button></form>
+<p id="result" role="status"></p>
+<p>주소창의 링크를 복사하면 현재 투표 상태가 함께 전달됩니다.</p>
+
+<script>
+const MARKS = ['×', '△', '○'];
+const LABELS = ['불가', '애매', '가능'];
+const SAMPLE = {
+  dates: ['2027-01-08', '2027-01-09', '2027-01-10', '2027-01-15'],
+  people: [
+    { name: '하늘', votes: [2, 2, 0, 1] },
+    { name: '바다', votes: [2, 1, 2, 1] },
+    { name: '구름', votes: [0, 1, 2, 2] },
+  ],
+};
+
+// 불가 인원이 적은 날 → 가능 인원이 많은 날 → 빠른 날 순서로 정렬한다.
+function rankDates({ dates, people }) {
+  return dates.map((date, i) => {
+    const count = [0, 0, 0];
+    for (const p of people) count[p.votes[i]]++;
+    return { date, index: i, no: count[0], maybe: count[1], yes: count[2] };
+  }).sort((a, b) => a.no - b.no || b.yes - a.yes || a.date.localeCompare(b.date));
+}
+
+// 링크로 받은 값은 믿지 않고 모양을 검사한다. 잘못된 값이면 null.
+function decode(text) {
+  try {
+    const s = JSON.parse(decodeURIComponent(text));
+    const ok = s.dates.length > 0 && s.dates.length <= 31 && s.people.length <= 50
+      && s.dates.every(d => /^\d{4}-\d{2}-\d{2}$/.test(d) && !isNaN(new Date(d)))
+      && s.people.every(p => typeof p.name === 'string' && p.name.length <= 10
+        && p.votes.length === s.dates.length && p.votes.every(v => [0, 1, 2].includes(v)));
+    return ok ? s : null;
+  } catch { return null; }
+}
+const encode = s => encodeURIComponent(JSON.stringify(s));
+
+function dayLabel(date) {
+  const d = new Date(date + 'T00:00:00Z');
+  return `${d.getUTCMonth() + 1}/${d.getUTCDate()}(${'일월화수목금토'[d.getUTCDay()]})`;
+}
+
+let state = decode(location.hash.slice(1)) || structuredClone(SAMPLE);
+const $ = id => document.getElementById(id);
+
+function el(tag, text, props = {}) {
+  return Object.assign(document.createElement(tag), { textContent: text }, props);
+}
+
+function render() {
+  const best = state.people.length ? rankDates(state)[0] : null;
+  const head = el('tr', '');
+  head.append(el('th', '별명'), ...state.dates.map((d, i) =>
+    el('th', dayLabel(d), { className: best?.index === i ? 'best' : '' })));
+  const rows = state.people.map((p, r) => {
+    const row = el('tr', '');
+    row.append(el('th', p.name), ...p.votes.map((v, c) => {
+      const cell = el('td', '');
+      const button = el('button', MARKS[v], { className: 'v' + v, id: `c${r}-${c}` });
+      button.setAttribute('aria-label', `${p.name} ${dayLabel(state.dates[c])} ${LABELS[v]}`);
+      button.onclick = () => { p.votes[c] = (v + 1) % 3; update(); $(button.id).focus(); };
+      cell.append(button);
+      return cell;
+    }));
+    return row;
+  });
+  $('grid').replaceChildren(head, ...rows);
+  $('result').textContent = best
+    ? `추천: ${dayLabel(best.date)} · 가능 ${best.yes}, 애매 ${best.maybe}, 불가 ${best.no}`
+    : '참여자를 추가해 주세요.';
+}
+
+function update() {
+  history.replaceState(null, '', '#' + encode(state));
+  render();
+}
+
+$('add').onsubmit = event => {
+  event.preventDefault();
+  const name = $('name').value.trim();
+  if (!name || state.people.length >= 50 || state.people.some(p => p.name === name)) return;
+  state.people.push({ name, votes: state.dates.map(() => 0) });
+  $('name').value = '';
+  update();
+};
+window.onhashchange = () => { state = decode(location.hash.slice(1)) || state; render(); };
+render();
+</script>
+</html>
