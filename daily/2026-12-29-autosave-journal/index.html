@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>학습일지</title>
+<style>
+  body { font: 16px/1.6 system-ui, sans-serif; max-width: 640px; margin: 2rem auto; padding: 0 1rem; color: #222; background: #fff; }
+  label { display: block; margin-top: 1rem; font-weight: 600; }
+  input, textarea, button { font: inherit; padding: .5rem; box-sizing: border-box; }
+  textarea { width: 100%; min-height: 5rem; resize: vertical; }
+  #status { min-height: 1.6em; color: #1c6b3a; }
+  #status.wait { color: #7a5a00; } #status.fail { color: #b00020; font-weight: 600; }
+  #list { display: flex; flex-wrap: wrap; gap: .5rem; padding: 0; list-style: none; }
+</style>
+<h1>학습일지</h1>
+<label for="date">날짜</label><input type="date" id="date" required>
+<label for="learned">오늘 배운 것</label><textarea id="learned"></textarea>
+<label for="stuck">막힌 것</label><textarea id="stuck"></textarea>
+<label for="next">다음에 할 것</label><textarea id="next"></textarea>
+<p id="status" role="status"></p>
+<button id="export">전체를 텍스트 파일로 받기</button>
+<h2>쓴 날</h2>
+<ul id="list"></ul>
+
+<script>
+const PREFIX = 'journal:';
+const FIELDS = { learned: '오늘 배운 것', stuck: '막힌 것', next: '다음에 할 것' };
+const DELAY = 800; // 입력이 멈춘 뒤 저장까지 기다리는 시간(ms)
+const $ = id => document.getElementById(id);
+let current, timer, dirty = false;
+
+function show(text, kind = '') { $('status').textContent = text; $('status').className = kind; }
+
+function read(date) {
+  try {
+    const saved = JSON.parse(localStorage.getItem(PREFIX + date)) || {};
+    return Object.fromEntries(Object.keys(FIELDS).map(k => [k, typeof saved[k] === 'string' ? saved[k] : '']));
+  } catch { return { learned: '', stuck: '', next: '' }; }
+}
+
+function savedDates() {
+  try {
+    return Object.keys(localStorage).filter(k => /^journal:\d{4}-\d\d-\d\d$/.test(k))
+      .map(k => k.slice(PREFIX.length)).sort().reverse();
+  } catch { return []; }
+}
+
+// 성공했을 때만 dirty를 끈다. 실패하면 글은 화면에 남고 다음 입력 때 다시 시도한다.
+function save() {
+  clearTimeout(timer);
+  if (!dirty) return true;
+  const entry = Object.fromEntries(Object.keys(FIELDS).map(k => [k, $(k).value]));
+  try {
+    if (Object.values(entry).some(v => v.trim())) localStorage.setItem(PREFIX + current, JSON.stringify(entry));
+    else localStorage.removeItem(PREFIX + current); // 모두 지운 날은 목록에서 뺀다
+  } catch {
+    show('저장하지 못했습니다. 글을 복사해 두세요.', 'fail');
+    return false;
+  }
+  dirty = false;
+  show(`저장됨 ${new Date().toLocaleTimeString('ko-KR')}`);
+  renderList();
+  return true;
+}
+
+function load(date) {
+  current = $('date').value = date;
+  const entry = read(date);
+  for (const k in FIELDS) $(k).value = entry[k];
+}
+
+// 날짜를 옮기기 전에 쓰던 글을 먼저 저장하고, 저장에 실패하면 옮기지 않는다.
+function moveTo(date) {
+  if (!date || !save()) { $('date').value = current; return; }
+  load(date);
+  show('');
+}
+
+function renderList() {
+  $('list').replaceChildren(...savedDates().map(date => {
+    const li = document.createElement('li'), button = document.createElement('button');
+    button.textContent = date;
+    button.onclick = () => moveTo(date);
+    li.append(button);
+    return li;
+  }));
+}
+
+function toText() {
+  return savedDates().reverse().map(date => {
+    const entry = read(date);
+    return `# ${date}\n` + Object.keys(FIELDS).filter(k => entry[k].trim())
+      .map(k => `[${FIELDS[k]}]\n${entry[k].trim()}\n`).join('\n');
+  }).join('\n');
+}
+
+for (const k in FIELDS) $(k).oninput = () => {
+  dirty = true;
+  show('쓰는 중…', 'wait');
+  clearTimeout(timer);
+  timer = setTimeout(save, DELAY);
+};
+$('date').onchange = () => moveTo($('date').value);
+$('export').onclick = () => {
+  if (!save()) return;
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([toText()], { type: 'text/plain;charset=utf-8' }));
+  a.download = 'journal.txt';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+};
+// 탭을 가리거나 닫을 때는 기다리지 않고 바로 저장한다.
+document.addEventListener('visibilitychange', () => { if (document.hidden) save(); });
+addEventListener('pagehide', save);
+addEventListener('beforeunload', e => { if (!save()) e.preventDefault(); });
+
+const now = new Date();
+load([now.getFullYear(), now.getMonth() + 1, now.getDate()].map(n => String(n).padStart(2, '0')).join('-'));
+renderList();
+</script>
+</html>
