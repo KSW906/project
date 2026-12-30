@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI 요약 대조 퀴즈</title>
+<style>
+  body { font: 16px/1.6 system-ui, sans-serif; max-width: 680px; margin: 2rem auto; padding: 0 1rem; color: #222; background: #fff; }
+  #source { background: #f4f4ef; padding: 1rem 1rem 1rem 2.2rem; margin: 0; }
+  #source li.hit { background: #ffe58a; }
+  fieldset { border: 1px solid #ccc; margin: 1rem 0; padding: .6rem 1rem; }
+  legend { font-weight: 600; } label { display: inline-block; margin-right: 1rem; }
+  button { font: inherit; padding: .5rem 1rem; }
+  .note:not(:empty) { margin: .5rem 0 0; } .right { color: #1c6b3a; } .wrong { color: #b00020; }
+  #result { white-space: pre-line; font-weight: 600; }
+</style>
+<h1>AI 요약 대조 퀴즈</h1>
+<p>아래 안내문을 AI가 요약했다고 해 봅시다. 요약의 각 문장을 안내문과 대조해 판정하세요.</p>
+<h2>원문</h2>
+<ol id="source"></ol>
+<h2>AI 요약</h2>
+<form id="quiz"></form>
+<p id="result" role="status"></p>
+
+<script>
+// 원문과 요약은 모두 이 퀴즈를 위해 지어낸 글이다.
+const SOURCE = [
+  '종이배 도서관은 1월 4일부터 2월 26일까지 겨울 독서 교실을 운영합니다.',
+  '수업은 매주 화요일과 목요일 오후 2시에 시작하며, 한 번에 90분씩 진행합니다.',
+  '정원은 20명이고, 신청자가 더 많으면 추첨으로 뽑습니다.',
+  '참가비는 없지만 교재비 5,000원은 각자 냅니다.',
+  '세 번 이상 빠지면 수료증을 받을 수 없습니다.',
+];
+const LABELS = { same: '원문과 맞음', diff: '원문과 다름', none: '원문에 없음' };
+// line: 근거가 되는 원문 문장 번호(1부터). '원문에 없음'이면 근거도 없다.
+const CLAIMS = [
+  { text: '겨울 독서 교실은 1월 4일부터 2월 26일까지입니다.', answer: 'same', line: 1, why: '기간이 그대로입니다.' },
+  { text: '수업은 화요일과 목요일 오후 2시부터 3시 30분까지입니다.', answer: 'same', line: 2, why: '3시 30분이라는 말은 없지만 2시에 90분을 더하면 나옵니다.' },
+  { text: '정원 20명이 차면 선착순으로 마감합니다.', answer: 'diff', line: 3, why: '숫자는 맞지만 뽑는 방법은 추첨입니다.' },
+  { text: '신청은 도서관 누리집에서 받습니다.', answer: 'none', why: '그럴듯하지만 신청 방법은 원문에 나오지 않습니다.' },
+  { text: '참가비와 교재비가 모두 무료입니다.', answer: 'diff', line: 4, why: '교재비 5,000원은 내야 합니다.' },
+  { text: '세 번 빠져도 수료증을 받을 수 있습니다.', answer: 'diff', line: 5, why: '“세 번 이상”에는 세 번도 들어갑니다.' },
+  { text: '지난해 참가자의 92%가 만족했습니다.', answer: 'none', why: '구체적인 숫자라도 원문에 없으면 따로 출처를 찾아야 합니다.' },
+];
+
+// 틀린 개수만 세지 않고, 놓친 오류와 지나친 의심을 나눠 센다.
+function grade(claims, picks) {
+  const r = { right: 0, missed: 0, overdoubt: 0, mixed: 0 };
+  claims.forEach((c, i) => {
+    if (picks[i] === c.answer) r.right++;
+    else if (picks[i] === 'same') r.missed++;
+    else if (c.answer === 'same') r.overdoubt++;
+    else r.mixed++;
+  });
+  return r;
+}
+
+function summary(r, total) {
+  const lines = [`${total}문장 중 ${r.right}문장을 맞게 판정했습니다.`];
+  if (r.missed) lines.push(`놓친 오류 ${r.missed}개: 그대로 믿었다면 잘못 전달됐을 문장입니다.`);
+  if (r.overdoubt) lines.push(`지나친 의심 ${r.overdoubt}개: 표현이 달라도 뜻은 원문과 같습니다.`);
+  if (r.mixed) lines.push(`구분이 어긋남 ${r.mixed}개: 문제는 찾았지만 “다름”과 “없음”이 바뀌었습니다.`);
+  return lines.join('\n');
+}
+
+const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+const source = document.getElementById('source'), quiz = document.getElementById('quiz'), result = document.getElementById('result');
+source.append(...SOURCE.map(s => el('li', { textContent: s })));
+CLAIMS.forEach((c, i) => quiz.append(el('fieldset', {},
+  el('legend', { textContent: `${i + 1}. ${c.text}` }),
+  ...Object.entries(LABELS).map(([value, name]) =>
+    el('label', {}, el('input', { type: 'radio', name: `q${i}`, value, required: true }), ` ${name}`)),
+  el('p', { className: 'note' }))));
+quiz.append(el('button', { textContent: '채점하기' }), ' ', el('button', { type: 'reset', textContent: '다시 풀기' }));
+
+function clearMarks() {
+  quiz.querySelectorAll('.note').forEach(n => { n.textContent = ''; n.className = 'note'; });
+  source.querySelectorAll('.hit').forEach(li => li.classList.remove('hit'));
+  result.textContent = '';
+}
+quiz.addEventListener('submit', e => {
+  e.preventDefault();
+  clearMarks();
+  const data = new FormData(quiz), picks = CLAIMS.map((_, i) => data.get(`q${i}`));
+  quiz.querySelectorAll('.note').forEach((n, i) => {
+    const c = CLAIMS[i], ok = picks[i] === c.answer;
+    n.classList.add(ok ? 'right' : 'wrong');
+    n.textContent = `${ok ? '맞음' : '다시 보기'} · 정답: ${LABELS[c.answer]}${c.line ? ` (원문 ${c.line}번)` : ''}. ${c.why}`;
+    if (!ok && c.line) source.children[c.line - 1].classList.add('hit');
+  });
+  result.textContent = summary(grade(CLAIMS, picks), CLAIMS.length);
+});
+quiz.addEventListener('reset', clearMarks);
+quiz.addEventListener('change', () => { if (result.textContent) clearMarks(); }); // 답을 바꾸면 이전 채점 결과를 지운다
+</script>
+</html>
